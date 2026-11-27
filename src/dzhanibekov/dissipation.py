@@ -24,7 +24,7 @@ import numpy as np
 
 from .integrators import Trajectory, _allocate, _exact_axis_flow, _rk4_step
 from .rigid_body import RigidBody
-from .rotations import hat, matrix_to_quat, quat_mul, quat_to_matrix_raw
+from .rotations import exp_so3, matrix_to_quat, quat_mul, quat_to_matrix_raw
 
 
 def dissipative_rhs(body: RigidBody, m: np.ndarray, gamma: float) -> np.ndarray:
@@ -32,13 +32,7 @@ def dissipative_rhs(body: RigidBody, m: np.ndarray, gamma: float) -> np.ndarray:
     return np.cross(m, w) + gamma * np.cross(m, np.cross(m, w))
 
 
-def _rotation(xi: np.ndarray) -> np.ndarray:
-    """exp(hat(xi)) via Rodrigues' formula."""
-    angle = np.linalg.norm(xi)
-    if angle < 1e-300:
-        return np.eye(3)
-    K = hat(xi / angle)
-    return np.eye(3) + np.sin(angle) * K + (1.0 - np.cos(angle)) * (K @ K)
+_rotation = exp_so3
 
 
 def _damping_flow(body: RigidBody, R, m, gamma: float, h: float):

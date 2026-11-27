@@ -18,6 +18,20 @@ def hat(v: np.ndarray) -> np.ndarray:
     return np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
 
 
+def vee(S: np.ndarray) -> np.ndarray:
+    """Inverse of :func:`hat` for a skew-symmetric matrix."""
+    return np.array([S[2, 1], S[0, 2], S[1, 0]])
+
+
+def exp_so3(xi: np.ndarray) -> np.ndarray:
+    """Rotation ``exp(hat(xi))`` by angle ``|xi|`` about ``xi`` (Rodrigues' formula)."""
+    angle = float(np.linalg.norm(xi))
+    if angle < 1e-300:
+        return np.eye(3)
+    K = hat(np.asarray(xi) / angle)
+    return np.eye(3) + np.sin(angle) * K + (1.0 - np.cos(angle)) * (K @ K)
+
+
 def axis_rotation(axis: int, angle: float) -> np.ndarray:
     """Rotation matrix by ``angle`` about coordinate axis 0, 1 or 2."""
     c, s = np.cos(angle), np.sin(angle)

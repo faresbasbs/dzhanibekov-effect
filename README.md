@@ -41,8 +41,12 @@ implemented in `RigidBody.flip_period`.
 | `quat`     | quaternion + RK4, renormalised each step | yes (projection)     | no            | drifts        |
 | `lie`      | symmetric splitting `H = Σ mᵢ²/2Iᵢ`, each piece solved exactly as a rotation about a body axis (2nd order) | yes, to round-off | **exactly** | bounded |
 | `lie4`     | Yoshida 4th-order composition of `lie`   | yes, to round-off    | **exactly**   | bounded       |
+| `rattle`   | RATTLE for `R` as a constrained matrix (`RᵀR = I`), i.e. the discrete Moser–Veselov algorithm (2nd order, implicit) | yes, to round-off | **exactly** | round-off (observed) |
 
 The splitting methods are symplectic Lie-group integrators (McLachlan 1993; Touma & Wisdom 1994).
+RATTLE treats the rigid body as a constrained system (Euler–Lagrange equations of the first kind):
+eliminating the Lagrange multipliers leaves one implicit equation per step, `Y D − D Yᵀ = h m̂ₙ`
+for a rotation `Y`, which is solved by Newton's method (`src/dzhanibekov/rattle.py`).
 
 ## Results (I = (1,2,3), Ω = 2π, perturbation 10⁻³, dt = 0.05, t = 5000 ≈ 570 periods)
 
@@ -53,6 +57,7 @@ The splitting methods are symplectic Lie-group integrators (McLachlan 1993; Toum
 | Quaternion + RK4 (renormalised) | 7.3e-03  | 3.6e-03  | 2e-15       | 2.9e-04      |
 | Lie splitting (2nd order)       | 6.7e-04  | 9e-14    | 1e-13       | 4.8e-03      |
 | Lie splitting (4th order)       | 7.6e-05  | 2e-13    | 3e-13       | 4.2e-04      |
+| RATTLE                          | 3e-12    | 4e-14    | 7e-14       | 2.8e-02      |
 
 Take-aways so far:
 
@@ -63,9 +68,38 @@ Take-aways so far:
 * Without renormalisation the quaternion drifts off the unit sphere and the attitude stops being a rotation.
 * The flip period is a *phase* quantity: symplectic methods do not get it exactly right, and here
   the 4th-order splitting and RK4 are comparable.
+* RATTLE conserves energy, `L` and orthogonality to round-off, yet has by far the largest period
+  (phase) error. Conserving every invariant does not make a method accurate: it keeps the solution on
+  the right orbit but lets it move along that orbit at the wrong speed.
 
 ![conservation](figures/conservation.png)
 ![period convergence](figures/period_convergence.png)
+
+## Gimbal lock
+
+The physics cannot depend on how the space frame is oriented, but ZXZ Euler angles do. Their
+equations contain `1/sin θ` and blow up when the body 3-axis is parallel to the space z-axis.
+`scripts/run_gimbal_lock.py` runs the *same* motion twice: once with `L` along z (the body never comes
+closer than 30° to the singularity) and once with `L` along x (it passes within 0.5° several times
+per revolution). Quaternions and the Lie-group methods give identical errors in both frames. Euler
+angles + RK4 take an error jump at every close pass and end up with an O(1) attitude error.
+
+![gimbal lock](figures/gimbal_lock.png)
+
+## Work-precision
+
+`scripts/run_work_precision.py` plots the final attitude error against CPU time (all methods are
+plain Python/NumPy, so the times are comparable to each other).
+
+* **Short runs (1 period):** order of accuracy decides. The RK4 variants and the 4th-order splitting are
+  on the same line, and the 2nd-order splitting is the cheapest only at low accuracy.
+* **Long runs (60 periods):** the 4th-order splitting is the most efficient, because it combines high
+  order with bounded energy error.
+* **RATTLE** is the most expensive (a Newton solve every step) and the least accurate in phase, but has
+  the best energy conservation. Its implicit equation also has no solution for large steps
+  (`h|ω| ≳ 1.3` rad per step here).
+
+![work precision](figures/work_precision.png)
 
 ## Extension: internal dissipation (the Explorer 1 effect)
 
@@ -101,12 +135,9 @@ python -m pytest                     # tests
 python scripts/run_comparison.py     # figures/flips.png, conservation.png, period_convergence.png
 python scripts/animate.py            # figures/tumbling.gif
 python scripts/run_dissipation.py    # figures/dissipation.png, dissipation_invariants.png
+python scripts/run_gimbal_lock.py    # figures/gimbal_lock.png
+python scripts/run_work_precision.py # figures/work_precision.png
 ```
-
-## Possible extensions
-
-* Compare against RATTLE with the rotation matrix as a constrained variable.
-* Work-precision diagrams (error vs. CPU time).
 
 ## References
 
@@ -115,3 +146,5 @@ python scripts/run_dissipation.py    # figures/dissipation.png, dissipation_inva
 * R. I. McLachlan, "Explicit Lie-Poisson integration and the Euler equations", *Phys. Rev. Lett.* 71 (1993).
 * J. Touma, J. Wisdom, "Lie-Poisson integrators for rigid body dynamics in the solar system", *Astron. J.* 107 (1994).
 * H. Yoshida, "Construction of higher order symplectic integrators", *Phys. Lett. A* 150 (1990).
+* J. Moser, A. P. Veselov, "Discrete versions of some classical integrable systems and factorization of matrix polynomials", *Commun. Math. Phys.* 139 (1991).
+* R. I. McLachlan, A. Zanna, "The discrete Moser–Veselov algorithm for the free rigid body, revisited", *Found. Comput. Math.* 5 (2005).

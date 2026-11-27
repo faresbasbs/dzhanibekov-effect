@@ -26,6 +26,7 @@ LABELS = {
     "quat": "Quaternion + RK4 (renormalised)",
     "lie": "Lie splitting on SO(3)",
     "lie4": "Lie splitting, 4th order (Yoshida)",
+    "rattle": "RATTLE (discrete Moser-Veselov)",
 }
 
 
@@ -92,7 +93,7 @@ def main():
     # 3. period error vs step size
     dts = np.array([0.04, 0.02, 0.01, 0.005])
     fig, ax = plt.subplots(figsize=(6, 4))
-    for k in ["euler", "quat", "lie", "lie4"]:
+    for k in ["euler", "quat", "lie", "lie4", "rattle"]:
         errs = []
         for h in dts:
             tr = METHODS[k](body, R0, m0, h, int(round(6 * T_exact / h)))

@@ -22,6 +22,34 @@ def diagnostics(body: RigidBody, traj: Trajectory) -> dict[str, np.ndarray]:
     }
 
 
+def reference_solution(body: RigidBody, R0, m0, t_eval: np.ndarray, rtol: float = 1e-13) -> Trajectory:
+    """High-accuracy reference: DOP853 on the full 12-dimensional system (R as 9 numbers, m).
+
+    Not structure preserving, but with tolerance 1e-13 its errors are far below the
+    errors of the fixed-step methods being compared.
+    """
+    from scipy.integrate import solve_ivp
+
+    from .rotations import hat
+
+    def f(t, y):
+        R = y[:9].reshape(3, 3)
+        m = y[9:]
+        w = body.omega(m)
+        return np.concatenate([(R @ hat(w)).ravel(), np.cross(m, w)])
+
+    y0 = np.concatenate([np.asarray(R0, float).ravel(), np.asarray(m0, float)])
+    sol = solve_ivp(f, (t_eval[0], t_eval[-1]), y0, method="DOP853", t_eval=t_eval, rtol=rtol, atol=rtol)
+    if not sol.success:
+        raise RuntimeError(sol.message)
+    return Trajectory("reference (DOP853)", sol.t, sol.y[:9].T.reshape(-1, 3, 3), sol.y[9:].T)
+
+
+def attitude_error(traj: Trajectory, ref: Trajectory) -> np.ndarray:
+    """Frobenius distance ``||R - R_ref||`` at each stored time (trajectories must share the time grid)."""
+    return np.linalg.norm(traj.R - ref.R, axis=(1, 2))
+
+
 def flip_times(traj: Trajectory, axis: int) -> np.ndarray:
     """Times at which the body angular momentum component ``m[axis]`` changes sign.
 

@@ -1,4 +1,4 @@
-"""Three ways to integrate the free rigid body.
+"""Explicit integrators for the free rigid body (RATTLE lives in ``rattle.py``).
 
 Every integrator has the signature ``simulate(body, R0, m0, dt, n_steps) -> Trajectory``
 and records the attitude ``R`` and body angular momentum ``m`` at every step.
@@ -161,3 +161,12 @@ METHODS = {
     "lie": lie_splitting,
     "lie4": lie_splitting4,
 }
+
+
+def _register_rattle():
+    from .rattle import rattle  # imported lazily to avoid a circular import
+
+    METHODS["rattle"] = rattle
+
+
+_register_rattle()
