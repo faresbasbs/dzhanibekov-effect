@@ -67,6 +67,32 @@ Take-aways so far:
 ![conservation](figures/conservation.png)
 ![period convergence](figures/period_convergence.png)
 
+## Extension: internal dissipation (the Explorer 1 effect)
+
+Internal friction (flexible antennas, fuel sloshing) removes kinetic energy but cannot change the total
+angular momentum. A model with exactly these properties is "double bracket" damping:
+
+```
+dm/dt = m × ω + γ m × (m × ω)
+dR/dt = R (ω + γ m × ω)^
+```
+
+* `|m|` and the spatial angular momentum `L = R m` are conserved exactly.
+* `dE/dt = −γ |m × ω|² ≤ 0`, so energy decreases until `m ∥ ω`. At fixed `|m|` the lowest energy,
+  `|m|²/2I₃`, belongs to the **major** axis, so every spin ends up about the major axis.
+* Starting near the intermediate axis, the flips die out: once the energy drops below the
+  separatrix level `|m|²/2I₂`, the body can no longer flip and only wobbles about the major axis.
+* Starting near the **minor** axis, which is stable without damping, the body eventually tumbles and
+  goes over to the major axis. This is what happened to the Explorer 1 satellite in 1958.
+
+Numerically (`src/dzhanibekov/dissipation.py`) the damping part is solved as a rotation with an
+explicit-midpoint frozen axis and combined with the conservative splitting by Strang splitting
+(2nd order). Because every sub-step is a rotation, `|m|`, `L` and `RᵀR = I` stay exact to round-off
+at any step size. RK4 on the same model drifts by about 10⁻³ at `dt = 0.1`.
+
+![dissipation](figures/dissipation.png)
+![dissipation invariants](figures/dissipation_invariants.png)
+
 ## Usage
 
 ```bash
@@ -74,11 +100,11 @@ pip install -e ".[dev]"
 python -m pytest                     # tests
 python scripts/run_comparison.py     # figures/flips.png, conservation.png, period_convergence.png
 python scripts/animate.py            # figures/tumbling.gif
+python scripts/run_dissipation.py    # figures/dissipation.png, dissipation_invariants.png
 ```
 
 ## Possible extensions
 
-* Add internal dissipation and show the body settling onto its major axis (Explorer 1).
 * Compare against RATTLE with the rotation matrix as a constrained variable.
 * Work-precision diagrams (error vs. CPU time).
 
