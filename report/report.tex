@@ -1,0 +1,497 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xurl}
+\emergencystretch=3em
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\graphicspath{{../figures/}}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black}
+
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\SO}{\mathrm{SO}(3)}
+\newcommand{\hatm}{\widehat{m}}
+\newcommand{\abs}[1]{\left\lvert #1 \right\rvert}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+
+\title{The Dzhanibekov Effect and Structure-Preserving\\ Integration of Rigid-Body Dynamics}
+\author{[Your Name]\\[2pt] \small AMCS 255 -- Advanced Computational Physics, KAUST, Fall 2026}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A rigid body set spinning about its intermediate principal axis does not keep spinning: it
+periodically turns over by $180^\circ$, a phenomenon known as the tennis-racket or Dzhanibekov
+effect. We derive the effect from Euler's equations, prove the instability with Lyapunov's first
+method, and compute the exact flip period from the Jacobi elliptic solution. We then integrate the
+full dynamics on $\SO$ with six methods: Euler angles and quaternions with the classical
+Runge--Kutta method, a second- and a fourth-order symplectic Lie--Poisson splitting, and RATTLE for
+the rotation matrix as a constrained variable (the discrete Moser--Veselov algorithm). Over
+long times the structure-preserving methods conserve the spatial angular momentum and the
+orthogonality of the attitude to machine precision and keep the energy error bounded, whereas the
+Runge--Kutta errors grow. We also show that conserving every invariant does not make a method
+accurate: RATTLE conserves the energy to round-off yet has the largest phase error. Euler angles
+fail near gimbal lock, and a work-precision study identifies the fourth-order splitting as the most
+efficient method for long runs. Finally we add internal dissipation and reproduce the Explorer~1
+effect, in which every spin eventually settles onto the major axis.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+
+In 1985 the cosmonaut Vladimir Dzhanibekov noticed that a wing nut spinning off a bolt in
+weightlessness flips over at regular intervals. The same happens to a tennis racket thrown so that it
+rotates about the axis in the plane of its head, perpendicular to the handle. The explanation is classical
+mechanics. Of the three principal axes of a rigid body, rotation about the axes of largest and of
+smallest moment of inertia is stable, and rotation about the intermediate axis is unstable. Nothing
+dissipates energy, so the body does not settle anywhere. It follows a homoclinic-like orbit and keeps
+returning, turned upside down.
+
+The effect is a good test problem for numerical integrators. The motion has a rich geometric
+structure: three conserved quantities, a configuration space $\SO$ that is not a vector space, and a
+symplectic phase-space flow. The near-separatrix dynamics also amplify errors exponentially. This
+report has two aims.
+\begin{enumerate}
+  \item Derive the effect: the equations of motion and their invariants (Sec.~\ref{sec:model}), the
+        stability analysis (Sec.~\ref{sec:stability}) and the exact solution with its flip
+        period (Sec.~\ref{sec:exact}).
+  \item Compare integrators that do and do not respect this structure
+        (Secs.~\ref{sec:methods}--\ref{sec:results}), and extend the model with internal
+        dissipation (Sec.~\ref{sec:dissipation}).
+\end{enumerate}
+All code, tests and figures are available at
+\url{https://github.com/faresbasbs/dzhanibekov-effect}.
+
+%======================================================================
+\section{Model}\label{sec:model}
+%======================================================================
+
+\subsection{Configuration, Lagrangian and Euler's equations}
+
+The configuration of a rigid body with a fixed centre of mass is a rotation $R\in\SO$ that maps
+body-frame vectors to the space frame. Its velocity is described by the body angular velocity
+$\omega\in\R^3$, defined by $\dot R = R\,\widehat\omega$, where $\widehat{\cdot}:\R^3\to\mathfrak{so}(3)$
+is the hat map, $\widehat{a}\,b = a\times b$. In principal axes the inertia tensor is
+$I=\mathrm{diag}(I_1,I_2,I_3)$, and the Lagrangian of the free body is pure kinetic energy:
+\begin{equation}
+  \mathcal{L}(R,\dot R) = \tfrac12\,\omega^{\mathsf T} I\,\omega, \qquad \widehat\omega = R^{\mathsf T}\dot R .
+\end{equation}
+$\mathcal L$ is invariant under left multiplication $R\mapsto QR$ by a fixed rotation $Q$, which is a
+rotation of the space frame. By Noether's theorem the corresponding momentum, the \emph{spatial angular
+momentum}
+\begin{equation}
+  L = R\,m, \qquad m = I\omega \quad\text{(body angular momentum)},
+\end{equation}
+is conserved. Differentiating $L=Rm$ gives $0 = \dot R m + R\dot m = R(\omega\times m + \dot m)$, which is
+\emph{Euler's equation}
+\begin{equation}\label{eq:euler}
+  \dot m = m\times\omega, \qquad \omega = I^{-1}m, \qquad \dot R = R\,\widehat{\omega}.
+\end{equation}
+The same equation follows from the Euler--Lagrange equations of the second kind in any set of
+generalised coordinates on $\SO$, for example the Euler angles of Sec.~\ref{sec:euler-angles}. In
+components,
+\begin{equation}
+  \dot m_1 = \Big(\frac1{I_3}-\frac1{I_2}\Big)m_2m_3,\quad
+  \dot m_2 = \Big(\frac1{I_1}-\frac1{I_3}\Big)m_3m_1,\quad
+  \dot m_3 = \Big(\frac1{I_2}-\frac1{I_1}\Big)m_1m_2 .
+\end{equation}
+
+\subsection{Invariants and phase-space geometry}
+
+Equation~\eqref{eq:euler} has three independent kinds of conserved quantity.
+\begin{itemize}
+  \item The \textbf{energy} $E = \tfrac12\, m\cdot I^{-1}m = \sum_i m_i^2/(2I_i)$, from time invariance:
+        $\dot E = \omega\cdot(m\times\omega)=0$.
+  \item The \textbf{Casimir} $C=\abs{m}^2 = \abs{L}^2$: $\tfrac{d}{dt}\abs{m}^2 = 2m\cdot(m\times\omega)=0$.
+  \item The \textbf{spatial angular momentum vector} $L=Rm$ (three components), from Noether's theorem.
+\end{itemize}
+In the body frame, $m(t)$ therefore moves on the intersection of the sphere $\abs{m}=\abs{L}$ with the
+energy ellipsoid $\sum_i m_i^2/I_i = 2E$. For $I_1<I_2<I_3$ these curves are closed loops around the
+$\pm e_1$ and $\pm e_3$ axes. The two families are separated by the \emph{separatrix}
+$2EI_2 = \abs{L}^2$, which passes through $\pm e_2$. A body spinning almost exactly about $e_2$ lies
+just off the separatrix. Its orbit stays near $+e_2$ for a long time, travels quickly to the
+neighbourhood of $-e_2$, and returns. Every such excursion is one flip (Fig.~\ref{fig:flips}).
+
+%======================================================================
+\section{Stability of steady rotations}\label{sec:stability}
+%======================================================================
+
+The points $m = \pm\abs{L}e_k$ are equilibria of \eqref{eq:euler}: steady rotation about principal
+axis $k$.
+
+\begin{proposition}[Lyapunov's first method]
+Linearise \eqref{eq:euler} about steady rotation $\omega=\Omega e_2$. The perturbation
+$(\delta m_1,\delta m_3)$ satisfies
+\[
+  \frac{d}{dt}\begin{pmatrix}\delta m_1\\ \delta m_3\end{pmatrix}
+  = I_2\Omega\begin{pmatrix}0 & \frac1{I_3}-\frac1{I_2}\\[2pt] \frac1{I_2}-\frac1{I_1} & 0\end{pmatrix}
+    \begin{pmatrix}\delta m_1\\ \delta m_3\end{pmatrix},
+\]
+with eigenvalues
+\begin{equation}\label{eq:lambda}
+  \lambda = \pm\,\Omega\sqrt{\frac{(I_3-I_2)(I_2-I_1)}{I_1I_3}}.
+\end{equation}
+For $I_1<I_2<I_3$ one eigenvalue is real and positive, so rotation about the intermediate axis is
+unstable.
+\end{proposition}
+\begin{proof}
+The product of the off-diagonal entries is
+$I_2^2\Omega^2\frac{(I_2-I_3)(I_1-I_2)}{I_1I_2^2I_3} = \Omega^2\frac{(I_3-I_2)(I_2-I_1)}{I_1I_3}>0$,
+and the eigenvalues are the square roots of this product. The third equation gives $\delta\dot m_2 = O(\delta^2)$.
+\end{proof}
+
+For the major and minor axes the same computation gives purely imaginary eigenvalues, and the
+first method is inconclusive. Lyapunov's second method settles it. For the major axis $e_3$,
+the conserved function
+\[
+  V = 2E - \frac{\abs{m}^2}{I_3} + \big(\abs{m}^2 - \abs{L}^2\big)^2
+    = \sum_{i<3} m_i^2\Big(\frac1{I_i} - \frac1{I_3}\Big) + \big(\abs{m}^2-\abs{L}^2\big)^2
+\]
+is non-negative and vanishes near $\abs{L}e_3$ only at $m=\abs{L}e_3$. It is therefore a Lyapunov
+function, which proves stability. For the minor axis use $\abs{m}^2/I_1 - 2E + (\abs{m}^2-\abs{L}^2)^2$.
+For the body used throughout ($I=(1,2,3)$, $\Omega=2\pi$), \eqref{eq:lambda} gives $\lambda=\pm3.628$.
+The code computes the same values numerically (\texttt{RigidBody.stability\_eigenvalues}), and they are
+checked in the test suite.
+
+%======================================================================
+\section{Exact solution and flip period}\label{sec:exact}
+%======================================================================
+
+Euler's equations are integrable in Jacobi elliptic functions \cite{landau}. Order the moments
+$I_1<I_2<I_3$ and let $E$ and $\abs{L}^2$ be the invariants. If $\abs{L}^2>2EI_2$ (orbits around the
+major axis),
+\begin{equation}
+  \nu = \sqrt{\frac{(I_3-I_2)(\abs{L}^2-2EI_1)}{I_1I_2I_3}},\qquad
+  k^2 = \frac{(I_2-I_1)(2EI_3-\abs{L}^2)}{(I_3-I_2)(\abs{L}^2-2EI_1)},
+\end{equation}
+and $m_1\propto\mathrm{cn}(\nu t,k)$, $m_2\propto\mathrm{sn}(\nu t,k)$, $m_3\propto\mathrm{dn}(\nu t,k)$.
+For $\abs{L}^2<2EI_2$ the indices $1$ and $3$ exchange roles. Since $\mathrm{sn}$ has period $4K(k)$,
+where $K$ is the complete elliptic integral of the first kind, the body angular momentum is periodic with
+\begin{equation}\label{eq:period}
+  T = \frac{4K(k)}{\nu},
+\end{equation}
+and in one period the intermediate axis flips twice. As the initial condition approaches the separatrix,
+$k\to1$ and $K(k)\sim\ln(4/\sqrt{1-k^2})$ diverges logarithmically. The time between flips grows only like
+$\lambda^{-1}\ln(1/\varepsilon)$ in the size $\varepsilon$ of the initial perturbation, which is why
+the flips are so easy to observe. For $\varepsilon=10^{-3}$ (relative to the spin) we obtain
+$T=8.7633$, and for $\varepsilon=0.05$ we obtain $T=4.4414$. Equation~\eqref{eq:period} is the exact
+reference for the period measurements in Sec.~\ref{sec:results}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{flips.png}
+  \caption{Body angular momentum for a spin about the intermediate axis with relative perturbation
+  $10^{-3}$, $I=(1,2,3)$. $m_2$ switches between $\pm\abs{m}$: the body turns over twice per
+  period $T=8.763$.}
+  \label{fig:flips}
+\end{figure}
+
+%======================================================================
+\section{Numerical methods}\label{sec:methods}
+%======================================================================
+
+All methods advance the pair $(R,m)$ with a fixed step $h$. They are implemented in Python/NumPy
+(package \texttt{dzhanibekov}).
+
+\subsection{Euler angles with RK4}\label{sec:euler-angles}
+We parametrise $R = R_z(\phi)R_x(\theta)R_z(\psi)$ (ZXZ convention). The kinematic equations are
+\begin{equation}\label{eq:zxz}
+  \dot\phi = \frac{\omega_1\sin\psi + \omega_2\cos\psi}{\sin\theta},\quad
+  \dot\theta = \omega_1\cos\psi - \omega_2\sin\psi,\quad
+  \dot\psi = \omega_3 - \dot\phi\cos\theta,
+\end{equation}
+and together with Euler's equations for $\omega$ they are integrated by the classical fourth-order
+Runge--Kutta method. $R$ is orthogonal by construction, but \eqref{eq:zxz} is singular at
+$\theta\in\{0,\pi\}$ (gimbal lock). Neither $E$ nor $L$ is conserved.
+
+\subsection{Quaternions with RK4}
+With a unit quaternion $q$, $\dot q = \tfrac12\,q\otimes(0,\omega)$ is smooth everywhere. RK4 does not
+preserve $\abs{q}=1$, so we test it both without and with renormalisation after each step. The
+renormalised version is a \emph{projection method}: it stays on $\SO$, but the projection does not
+restore $E$ or $L$.
+
+\subsection{Lie--Poisson splitting}\label{sec:splitting}
+Split the Hamiltonian $H=\sum_i H_i$ with $H_i = m_i^2/(2I_i)$ \cite{mclachlan93,touma94}. Under the flow of
+$H_i$ alone, $\omega = (m_i/I_i)e_i$ is constant, so the body rotates rigidly about its own $i$-th axis.
+The flow is exact and explicit:
+\begin{equation}
+  \varphi^{[i]}_t:\quad R\mapsto R\,Q_i,\qquad m\mapsto Q_i^{\mathsf T}m,\qquad Q_i = \exp\!\big(t\,\tfrac{m_i}{I_i}\,\widehat{e_i}\big).
+\end{equation}
+The second-order symmetric (Strang) composition is
+\begin{equation}
+  \Phi_h = \varphi^{[1]}_{h/2}\circ\varphi^{[2]}_{h/2}\circ\varphi^{[3]}_{h}\circ\varphi^{[2]}_{h/2}\circ\varphi^{[1]}_{h/2},
+\end{equation}
+and a fourth-order method follows from Yoshida's triple jump \cite{yoshida}
+$\Phi^{(4)}_h = \Phi_{\gamma_1h}\circ\Phi_{\gamma_2h}\circ\Phi_{\gamma_1h}$ with
+$\gamma_1 = 1/(2-2^{1/3})$ and $\gamma_2 = 1-2\gamma_1$.
+
+\begin{proposition}
+$\Phi_h$ and $\Phi^{(4)}_h$ (i) keep $R\in\SO$, (ii) conserve $\abs{m}$ and $L=Rm$ exactly,
+(iii) are symplectic, and therefore (iv) have an energy error that stays $O(h^p)$ over exponentially
+long times.
+\end{proposition}
+\begin{proof}[Sketch]
+(i) and (ii) hold for each sub-flow, since $Q_i$ is a rotation and $RQ_iQ_i^{\mathsf T}m = Rm$.
+(iii) Each $\varphi^{[i]}$ is the exact flow of a Hamiltonian, so it is symplectic, and compositions of
+symplectic maps are symplectic. (iv) By backward error analysis \cite{hairer}, a symplectic method is the
+exact time-$h$ flow of a modified Hamiltonian $\tilde H = H + O(h^p)$, up to exponentially small terms.
+$\tilde H$ is conserved, so $\abs{H(y_n)-H(y_0)} = O(h^p)$ for $nh\le e^{c/h}$.
+\end{proof}
+
+\subsection{RATTLE: the rigid body as a constrained system}\label{sec:rattle}
+Instead of working on $\SO$ directly, treat the attitude as an arbitrary matrix $Q\in\R^{3\times3}$
+subject to the holonomic constraint $Q^{\mathsf T}Q=I$ (Euler--Lagrange equations of the first kind).
+The kinetic energy is $T=\tfrac12\operatorname{tr}(\dot Q D\dot Q^{\mathsf T})$. For $\dot Q=Q\widehat\omega$
+this equals $\tfrac12\,\omega^{\mathsf T}(\operatorname{tr}(D)\mathbb 1 - D)\omega$, so
+$D=\mathrm{diag}(d_i)$ with $d_i = \tfrac12(I_1+I_2+I_3)-I_i$. RATTLE is the symplectic, second-order
+generalisation of the velocity Verlet method to holonomic constraints. Applied to this system and
+with the Lagrange multipliers eliminated, it reduces to the discrete Moser--Veselov (DMV)
+algorithm \cite{moser, hairer, mclachlanzanna}:
+\begin{equation}\label{eq:dmv}
+  \text{find } Y\in\SO \text{ with } YD - DY^{\mathsf T} = h\,\hatm_n,\qquad
+  Q_{n+1} = Q_nY,\qquad m_{n+1} = Y^{\mathsf T}m_n .
+\end{equation}
+Spatial momentum is conserved exactly, since $Q_nYY^{\mathsf T}m_n = Q_nm_n$, and $Q_n$ stays
+orthogonal. The method is implicit. We write $Y=\exp(\widehat\xi)$ and solve the three scalar equations
+$\mathrm{vee}(YD-DY^{\mathsf T}) = hm_n$ by Newton's method. We start from the linearisation
+$\xi_i = hm_i/I_i$ (or the previous step's $\xi$), and usually 2--3 iterations reach $10^{-14}$. The
+equation has no solution when the rotation per step is too large; with our body this happened at $h=0.2$,
+i.e.\ about $1.3$~rad per step.
+
+%======================================================================
+\section{Results}\label{sec:results}
+%======================================================================
+
+Unless stated otherwise, $I=(1,2,3)$ and the initial spin is $2\pi$ about $e_2$ with relative
+perturbation $10^{-3}$ on the other two components. The attitude is chosen so that $L$ points along the
+space $z$-axis.
+
+\subsection{Verification}
+The test suite (30 tests, \texttt{pytest}) checks every method against a DOP853 reference with
+tolerance $10^{-13}$ \cite{hairer}. It checks the observed order of convergence (4 for the RK4 methods
+and the Yoshida splitting, 2 for the Strang splitting and RATTLE), the stability eigenvalues
+\eqref{eq:lambda}, the flip period \eqref{eq:period} (agreement to $10^{-3}$ relative with $h=10^{-3}$),
+and the exact conservation properties of Sec.~\ref{sec:methods}.
+
+\subsection{Long-time conservation}
+Table~\ref{tab:long} and Fig.~\ref{fig:conservation} show a run of $t=5000$ (about 570 periods) with
+$h=0.05$.
+
+\begin{table}[h]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    method & $\max\abs{\Delta E}/E$ & $\max\abs{\Delta L}/\abs{L}$ & $\max\norm{R^{\mathsf T}R-I}_F$ & period error\\
+    \midrule
+    Euler angles + RK4              & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $7\times10^{-16}$ & $2.9\times10^{-4}$\\
+    Quaternion + RK4 (raw)          & $7.3\times10^{-3}$ & $3.2\times10^{-2}$ & $9.7\times10^{-2}$ & $2.9\times10^{-4}$\\
+    Quaternion + RK4 (renormalised) & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $2\times10^{-15}$ & $2.9\times10^{-4}$\\
+    Lie splitting, order 2          & $6.7\times10^{-4}$ & $9\times10^{-14}$ & $1\times10^{-13}$ & $4.8\times10^{-3}$\\
+    Lie splitting, order 4          & $7.6\times10^{-5}$ & $2\times10^{-13}$ & $3\times10^{-13}$ & $4.2\times10^{-4}$\\
+    RATTLE (DMV)                    & $3\times10^{-12}$  & $4\times10^{-14}$ & $7\times10^{-14}$ & $2.8\times10^{-2}$\\
+    \bottomrule
+  \end{tabular}
+  \caption{Long run, $h=0.05$, $t=5000$. The period error is relative to \eqref{eq:period}.}
+  \label{tab:long}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.9\linewidth]{conservation.png}
+  \caption{Running maximum of the errors in energy, spatial angular momentum and orthogonality for the
+  long run of Table~\ref{tab:long}.}
+  \label{fig:conservation}
+\end{figure}
+
+\noindent The results show four things.
+\begin{itemize}
+  \item \textbf{The RK4 errors grow; the symplectic errors do not.} The energy error of all RK4
+        variants grows steadily over the run. The splittings' error oscillates within a fixed band,
+        as backward error analysis predicts. Over short times RK4 is \emph{more} accurate than the
+        second-order splitting, because it has higher order. Structure preservation pays off only
+        over long times.
+  \item \textbf{Exact momentum conservation.} The splittings and RATTLE conserve the vector $L$ to
+        $10^{-13}$, as the construction guarantees. RK4 loses $L$ at the $10^{-3}$ level.
+  \item \textbf{The manifold matters.} Without renormalisation the quaternion drifts off the unit
+        sphere, the attitude matrix stops being a rotation ($10^{-1}$), and the error in $L$
+        becomes ten times larger.
+  \item \textbf{Invariants are not accuracy.} RATTLE conserves the energy to round-off. In our
+        experiments its error in $E$ never exceeded $10^{-11}$, consistent with the integrability
+        of the DMV map \cite{moser,mclachlanzanna}. Yet its period error is the largest of all
+        methods. Because both $E$ and $\abs{m}$ are exact, the computed $m_n$ lies exactly on the
+        true orbit. All of its error is therefore \emph{phase} error: it travels along the orbit at
+        the wrong speed.
+\end{itemize}
+
+\subsection{Accuracy of the flip period}
+Figure~\ref{fig:period} shows the relative period error against the step size. Every method converges
+at its formal order. At equal step size the error constants differ by orders of magnitude: RK4 is the
+most accurate, followed by the fourth-order splitting, the second-order splitting and RATTLE, whose
+error constant is about six times that of the second-order splitting. We checked that this ordering does
+not depend on the body: with $I=(1,1.7,2.2)$ and $I=(1,2,2.5)$ the results are similar.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.6\linewidth]{period_convergence.png}
+  \caption{Relative error of the flip period against step size. The two RK4 curves coincide: the
+  period depends only on $m(t)$, and both integrate the same Euler equations for it.}
+  \label{fig:period}
+\end{figure}
+
+\subsection{Gimbal lock}
+The physics does not depend on how the space frame is oriented, but Euler angles do.
+Fig.~\ref{fig:gimbal} runs the same motion twice. In the left panel $L\parallel z$, and the body's
+third axis never comes closer than $30^\circ$ to the singular direction. In the right panel
+$L\parallel x$, and the third axis sweeps through the $yz$-plane, passing within $0.5^\circ$ of $\pm z$
+several times per revolution. Quaternions, the splitting and RATTLE give identical errors in both frames,
+as they must. For Euler angles, $\dot\phi$ in \eqref{eq:zxz} grows like $1/\sin\theta$ near the
+singularity, the RK4 step cannot resolve it, and every close pass adds an error jump. After 20 time
+units the attitude error is $\mathcal O(1)$, against $10^{-6}$ in the safe frame.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{gimbal_lock.png}
+  \caption{Top: angular distance of the body's third axis from the gimbal-lock direction. Bottom:
+  attitude error against a DOP853 reference, $h=0.01$.}
+  \label{fig:gimbal}
+\end{figure}
+
+\subsection{Work-precision}
+For a fair comparison of methods of different order and cost, Fig.~\ref{fig:wp} plots error against
+CPU time. All methods are written in the same plain Python/NumPy style, so the timings compare the
+methods with each other but not with compiled code. Here we use a perturbation of $0.05$, which keeps
+the orbit away from the separatrix so that the reference solution is accurate to about $10^{-11}$.
+\begin{itemize}
+  \item \textbf{One period.} Order dominates. RK4 (either parametrisation) and the fourth-order
+        splitting lie on the same line, and the second-order splitting is the cheapest only at low
+        accuracy ($\gtrsim10^{-3}$).
+  \item \textbf{60 periods.} Once the error is below about $10^{-1}$, the fourth-order splitting is
+        the most efficient method: it combines high order with bounded energy error.
+  \item \textbf{RATTLE} is the most expensive per step, because of the Newton solve, and the least
+        accurate in phase. It wins only on energy conservation (right panel).
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{work_precision.png}
+  \caption{Work-precision diagrams; lower-left is better. Left and centre: final attitude error after
+  1 and 60 periods. Right: maximum energy error over 60 periods. A missing RATTLE point means the
+  implicit equation \eqref{eq:dmv} had no solution at that step size.}
+  \label{fig:wp}
+\end{figure}
+
+%======================================================================
+\section{Extension: internal dissipation and the Explorer 1 effect}\label{sec:dissipation}
+%======================================================================
+
+In 1958 the first American satellite, Explorer~1, was spun about its long axis, which was its
+\emph{minor} axis. Soon after launch it was tumbling. Its flexible antennas dissipated energy, and with
+dissipation only rotation about the major axis is stable. We model internal friction by a term that
+removes energy but, like any internal force, leaves the total angular momentum unchanged:
+\begin{equation}\label{eq:diss}
+  \dot m = m\times\omega + \gamma\, m\times(m\times\omega),\qquad
+  \dot R = R\,\big(\omega + \gamma\, m\times\omega\big)^{\wedge},\qquad \gamma>0 .
+\end{equation}
+
+\begin{proposition}
+Along \eqref{eq:diss}, (i) $\abs{m}$ and $L=Rm$ are conserved, and (ii)
+$\dot E = -\gamma\abs{m\times\omega}^2\le 0$, with equality exactly at steady rotations about a
+principal axis. Hence the body ends in steady rotation about the major axis, for which
+$E=\abs{L}^2/(2I_3)$ is minimal at fixed $\abs{L}$.
+\end{proposition}
+\begin{proof}
+(i) Both terms of $\dot m$ are orthogonal to $m$. Further,
+$\tfrac{d}{dt}(Rm) = R\big[(\omega+\gamma m\times\omega)\times m + m\times\omega + \gamma m\times(m\times\omega)\big]$,
+and the two $\gamma$-terms cancel because $a\times m = -m\times a$.
+(ii) $\dot E = \omega\cdot\dot m = \gamma\,\omega\cdot(m\times(m\times\omega)) = -\gamma\abs{m\times\omega}^2$.
+By LaSalle's invariance principle, trajectories approach the set $m\parallel\omega$, the principal axes.
+Of these, only the energy minimum on the sphere $\abs{m}=\abs{L}$ is stable.
+\end{proof}
+
+\paragraph{Numerical method.} The damping part alone is $\dot m = \xi\times m$ and
+$\dot R = -R\widehat\xi$ with $\xi = -\gamma\, m\times\omega$. If $\xi$ is frozen at an
+explicit-midpoint value, the damping step is a rotation: $m\mapsto Qm$, $R\mapsto RQ^{\mathsf T}$ with
+$Q=\exp(h\widehat\xi)$. We combine it with the conservative splitting by Strang composition,
+$D_{h/2}\circ\Phi_h\circ D_{h/2}$, which is second order. Every sub-step is a rotation, so $\abs{m}$,
+$L$ and $R^{\mathsf T}R=I$ remain exact to round-off for any step size.
+
+\paragraph{Results.} With $\gamma=10^{-3}$ (Fig.~\ref{fig:diss}), a body started near the
+intermediate axis performs a few flips. Its energy then falls below the separatrix level
+$\abs{L}^2/(2I_2)$, it stops flipping, and it spirals onto the major axis. A body started near the
+\emph{minor} axis, which is stable without damping, spins quietly for a while, then tumbles through the
+separatrix and also ends on the major axis: the Explorer~1 effect. In both cases the final energy equals
+$\abs{L}^2/(2I_3)$ to plotting accuracy. RK4 applied to \eqref{eq:diss} with $h=0.1$ loses $L$ and
+$\abs{m}$ at the $10^{-3}$ level, while the splitting keeps both to $10^{-14}$
+(Fig.~\ref{fig:dissinv}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{dissipation.png}
+  \caption{Internal dissipation, $\gamma=10^{-3}$. Top: body angular momentum. Bottom: energy, with
+  the energies of steady rotation about each axis dashed.}
+  \label{fig:diss}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.9\linewidth]{dissipation_invariants.png}
+  \caption{Invariants of the dissipative model, $h=0.1$.}
+  \label{fig:dissinv}
+\end{figure}
+
+%======================================================================
+\section{Conclusions}
+%======================================================================
+
+\begin{itemize}
+  \item The Dzhanibekov effect follows from Euler's equations: the intermediate axis is a saddle
+        with growth rate \eqref{eq:lambda}, and the flips are the motion near its separatrix, with the
+        exact period \eqref{eq:period}.
+  \item Methods that respect the geometry (Lie--Poisson splitting, RATTLE) conserve the spatial
+        angular momentum and stay on $\SO$ to machine precision, and being symplectic, they keep the
+        energy error bounded. General-purpose RK4 does none of this, though it is more accurate over
+        short times.
+  \item Structure preservation is not the same as accuracy. RATTLE conserves every invariant yet has
+        the largest phase error. The best long-time method combines both properties: the fourth-order
+        symplectic splitting.
+  \item Parametrisation matters. Euler angles fail near gimbal lock even though the motion there is
+        perfectly regular, and quaternions without renormalisation leave the rotation group.
+  \item The same structure-preserving construction extends to internal dissipation, where it
+        reproduces the Explorer~1 effect while conserving angular momentum exactly.
+\end{itemize}
+
+\paragraph{Reproducibility.} \texttt{python -m pytest} runs the tests. The following scripts in
+\texttt{scripts/} regenerate every figure in this report:
+\texttt{run\_comparison.py} (Figs.~\ref{fig:flips}--\ref{fig:period}),
+\texttt{run\_gimbal\_lock.py} (Fig.~\ref{fig:gimbal}),
+\texttt{run\_work\_precision.py} (Fig.~\ref{fig:wp}) and
+\texttt{run\_dissipation.py} (Figs.~\ref{fig:diss}--\ref{fig:dissinv}).
+
+\begin{thebibliography}{9}
+\bibitem{landau} L.~D.~Landau and E.~M.~Lifshitz, \emph{Mechanics}, 3rd ed., Butterworth-Heinemann, 1982, \S\S35--37.
+\bibitem{hairer} E.~Hairer, C.~Lubich and G.~Wanner, \emph{Geometric Numerical Integration}, 2nd ed., Springer, 2006.
+\bibitem{mclachlan93} R.~I.~McLachlan, Explicit Lie--Poisson integration and the Euler equations, \emph{Phys.\ Rev.\ Lett.}\ 71 (1993) 3043--3046.
+\bibitem{touma94} J.~Touma and J.~Wisdom, Lie--Poisson integrators for rigid body dynamics in the solar system, \emph{Astron.\ J.}\ 107 (1994) 1189--1202.
+\bibitem{yoshida} H.~Yoshida, Construction of higher order symplectic integrators, \emph{Phys.\ Lett.\ A} 150 (1990) 262--268.
+\bibitem{moser} J.~Moser and A.~P.~Veselov, Discrete versions of some classical integrable systems and factorization of matrix polynomials, \emph{Commun.\ Math.\ Phys.}\ 139 (1991) 217--243.
+\bibitem{mclachlanzanna} R.~I.~McLachlan and A.~Zanna, The discrete Moser--Veselov algorithm for the free rigid body, revisited, \emph{Found.\ Comput.\ Math.}\ 5 (2005) 87--123.
+\end{thebibliography}
+
+\end{document}
