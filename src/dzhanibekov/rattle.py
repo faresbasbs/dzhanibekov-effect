@@ -1,6 +1,19 @@
-"""RATTLE for the free rigid body (discrete Moser-Veselov form).
+"""Lie group variational integrator (LGVI) = RATTLE = discrete Moser-Veselov, for the free rigid body.
 
-The rigid body can be written as a *constrained* mechanical system: the attitude ``Q`` is a
+Three derivations lead to the same map.
+
+**1. Variational (LGVI; Lee, Leok & McClamroch 2005).** Discretise the action with the
+discrete Lagrangian, for ``F_k = R_k^T R_{k+1}`` (the relative rotation over one step),
+
+    L_d(R_k, R_{k+1}) = (1/h) tr((I - F_k) J_d),     J_d = 1/2 tr(J) I - J  (= D below),
+
+which approximates the integral of ``1/2 tr(R' J_d R'^T)`` over a step. Requiring the discrete
+action to be stationary under variations ``R_k -> R_k exp(eps hat(eta_k))`` that stay on SO(3)
+gives the discrete Euler-Poincare equations below, with ``m_k`` the discrete body momentum.
+Because the scheme comes from a variational principle, it is symplectic and momentum-preserving
+(discrete Noether theorem), and every iterate lies on SO(3) by construction.
+
+**2. Constrained mechanics (RATTLE).** The rigid body can be written as a *constrained* mechanical system: the attitude ``Q`` is a
 general 3x3 matrix subject to the holonomic constraint ``Q^T Q = I``, with kinetic energy
 ``T = 1/2 tr(Q' D Q'^T)``, where ``D = diag(d1, d2, d3)`` and ``I1 = d2 + d3`` (cyclically),
 so ``d_i = (I1 + I2 + I3)/2 - I_i``. Applying RATTLE (the symplectic, second-order
@@ -11,6 +24,10 @@ and eliminating the Lagrange multipliers gives the discrete Moser-Veselov algori
     find the rotation Y with   Y D - D Y^T = h hat(m_n)
     Q_{n+1} = Q_n Y
     m_{n+1} = Y^T m_n
+
+**3. Integrable discretisation (Moser & Veselov 1991).** The same map, found as an exactly
+integrable discrete analogue of the rigid body. With ``Y = F_k`` and ``D = J_d`` the update is
+identical to the LGVI.
 
 * The spatial angular momentum ``Q m`` is conserved exactly (``Q_n Y Y^T m_n = Q_n m_n``).
 * ``Q`` stays orthogonal to round-off because ``Y`` is a rotation.
@@ -73,4 +90,7 @@ def rattle(body: RigidBody, R0, m0, dt: float, n_steps: int) -> Trajectory:
         R = R @ Y
         m = Y.T @ m
         Rs[i], ms[i] = R, m
-    return Trajectory("RATTLE (discrete Moser-Veselov)", dt * np.arange(n_steps + 1), Rs, ms)
+    return Trajectory("LGVI (= RATTLE / discrete Moser-Veselov)", dt * np.arange(n_steps + 1), Rs, ms)
+
+
+lgvi = rattle

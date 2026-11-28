@@ -33,11 +33,12 @@ FIG = Path(__file__).resolve().parents[1] / "figures"
 LABELS = {
     "euler": "Euler angles + RK4",
     "quat": "Quaternion + RK4 (renormalised)",
-    "lie": "Lie splitting (2nd order)",
-    "lie4": "Lie splitting (4th order)",
-    "rattle": "RATTLE (2nd order)",
+    "rkmk": "RKMK4 on SO(3)",
+    "lie": "Lie-Poisson splitting (2nd order)",
+    "lie4": "Lie-Poisson splitting (4th order)",
+    "rattle": "LGVI (= RATTLE, 2nd order)",
 }
-MARKERS = dict(zip(LABELS, "osD^v"))
+MARKERS = dict(zip(LABELS, "osPD^v"))
 
 
 def run(body, R0, m0, method, dt, t_end):

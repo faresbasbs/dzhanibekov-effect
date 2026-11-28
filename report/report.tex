@@ -36,15 +36,18 @@ A rigid body set spinning about its intermediate principal axis does not keep sp
 periodically turns over by $180^\circ$, a phenomenon known as the tennis-racket or Dzhanibekov
 effect. We derive the effect from Euler's equations, prove the instability with Lyapunov's first
 method, and compute the exact flip period from the Jacobi elliptic solution. We then integrate the
-full dynamics on $\SO$ with six methods: Euler angles and quaternions with the classical
-Runge--Kutta method, a second- and a fourth-order symplectic Lie--Poisson splitting, and RATTLE for
-the rotation matrix as a constrained variable (the discrete Moser--Veselov algorithm). Over
-long times the structure-preserving methods conserve the spatial angular momentum and the
-orthogonality of the attitude to machine precision and keep the energy error bounded, whereas the
-Runge--Kutta errors grow. We also show that conserving every invariant does not make a method
-accurate: RATTLE conserves the energy to round-off yet has the largest phase error. Euler angles
-fail near gimbal lock, and a work-precision study identifies the fourth-order splitting as the most
-efficient method for long runs. Finally we add internal dissipation and reproduce the Explorer~1
+full dynamics on $\SO$ with seven methods and separate two properties that are often conflated:
+preserving the \emph{Lie group structure} (the attitude stays a rotation) and preserving the
+\emph{physical invariants} (energy and angular momentum). Euler angles, projected quaternions and a
+fourth-order Runge--Kutta--Munthe-Kaas (RKMK) method preserve only the group. Their energy errors are
+identical and grow with time, because for the free rigid body the energy depends only on the angular
+momentum, which all three advance with the same Runge--Kutta step. A second- and a fourth-order
+symplectic Lie--Poisson splitting and a Lie group variational integrator (LGVI) preserve both: angular
+momentum to machine precision and energy within bounds. We verify numerically that the LGVI, which
+coincides with RATTLE and the discrete Moser--Veselov algorithm, satisfies the discrete Hamilton
+principle. It conserves the energy to round-off, yet it has the largest phase error, so conserving every
+invariant does not make a method accurate. Euler angles fail near gimbal lock, and a work-precision
+study identifies the fourth-order splitting as the most efficient method for long runs. Finally we add internal dissipation and reproduce the Explorer~1
 effect, in which every spin eventually settles onto the major axis.
 \end{abstract}
 
@@ -225,6 +228,21 @@ preserve $\abs{q}=1$, so we test it both without and with renormalisation after 
 renormalised version is a \emph{projection method}: it stays on $\SO$, but the projection does not
 restore $E$ or $L$.
 
+\subsection{Runge--Kutta--Munthe-Kaas}\label{sec:rkmk}
+RKMK methods \cite{munthekaas,iserles} stay on the group without local coordinates or projection.
+Within a step, write the attitude as $R(t) = R_n\exp(\widehat{u}(t))$ with $u(t_n)=0$. Differentiating
+gives $\omega = \mathrm{dexp}_{-u}(\dot u)$ for our left-trivialised kinematics $\dot R = R\widehat\omega$, so
+\begin{equation}\label{eq:rkmk}
+  \dot u = \mathrm{dexp}^{-1}_{-u}(\omega)
+  = \omega + \tfrac12\, u\times\omega + c(\abs{u})\; u\times(u\times\omega),\qquad
+  c(\theta) = \frac{1-\frac\theta2\cot\frac\theta2}{\theta^2}.
+\end{equation}
+Equation \eqref{eq:rkmk} evolves in the vector space $\R^3\cong\mathfrak{so}(3)$, so the classical
+RK4 method applies to it, together with Euler's equation for $m$. The step ends with
+$R_{n+1} = R_n\exp(\widehat{u}_{n+1})$, which is a rotation exactly. The method has order four, and
+the $\tfrac12u\times\omega$ term is needed to get it. RKMK preserves the \emph{group structure}
+intrinsically, but it is not symplectic, and nothing in its construction refers to $E$ or $L$.
+
 \subsection{Lie--Poisson splitting}\label{sec:splitting}
 Split the Hamiltonian $H=\sum_i H_i$ with $H_i = m_i^2/(2I_i)$ \cite{mclachlan93,touma94}. Under the flow of
 $H_i$ alone, $\omega = (m_i/I_i)e_i$ is constant, so the body rotates rigidly about its own $i$-th axis.
@@ -253,25 +271,61 @@ exact time-$h$ flow of a modified Hamiltonian $\tilde H = H + O(h^p)$, up to exp
 $\tilde H$ is conserved, so $\abs{H(y_n)-H(y_0)} = O(h^p)$ for $nh\le e^{c/h}$.
 \end{proof}
 
-\subsection{RATTLE: the rigid body as a constrained system}\label{sec:rattle}
-Instead of working on $\SO$ directly, treat the attitude as an arbitrary matrix $Q\in\R^{3\times3}$
-subject to the holonomic constraint $Q^{\mathsf T}Q=I$ (Euler--Lagrange equations of the first kind).
-The kinetic energy is $T=\tfrac12\operatorname{tr}(\dot Q D\dot Q^{\mathsf T})$. For $\dot Q=Q\widehat\omega$
-this equals $\tfrac12\,\omega^{\mathsf T}(\operatorname{tr}(D)\mathbb 1 - D)\omega$, so
-$D=\mathrm{diag}(d_i)$ with $d_i = \tfrac12(I_1+I_2+I_3)-I_i$. RATTLE is the symplectic, second-order
-generalisation of the velocity Verlet method to holonomic constraints. Applied to this system and
-with the Lagrange multipliers eliminated, it reduces to the discrete Moser--Veselov (DMV)
-algorithm \cite{moser, hairer, mclachlanzanna}:
-\begin{equation}\label{eq:dmv}
-  \text{find } Y\in\SO \text{ with } YD - DY^{\mathsf T} = h\,\hatm_n,\qquad
-  Q_{n+1} = Q_nY,\qquad m_{n+1} = Y^{\mathsf T}m_n .
+\subsection{Lie group variational integrator (= RATTLE = discrete Moser--Veselov)}\label{sec:rattle}
+Discrete mechanics (syllabus topic 11) discretises the action instead of the equations of motion.
+Write the kinetic energy as $T=\tfrac12\operatorname{tr}(\dot R J_d\dot R^{\mathsf T})$. For
+$\dot R=R\widehat\omega$ this equals $\tfrac12\,\omega^{\mathsf T}(\operatorname{tr}(J_d)\mathrm{Id} - J_d)\omega$,
+so $J_d=\mathrm{diag}(d_i)$ with $d_i = \tfrac12(I_1+I_2+I_3)-I_i$. With the relative rotation
+$F_k = R_k^{\mathsf T}R_{k+1}$ and $\dot R\approx R_k(F_k-\mathrm{Id})/h$, one step of the action becomes
+the discrete Lagrangian \cite{lee05}
+\begin{equation}\label{eq:Ld}
+  L_d(R_k,R_{k+1}) = \frac h2\operatorname{tr}\!\Big(\frac{F_k-\mathrm{Id}}{h}J_d\frac{(F_k-\mathrm{Id})^{\mathsf T}}{h}\Big)
+  = \frac1h\operatorname{tr}\big((\mathrm{Id}-F_k)J_d\big),
 \end{equation}
-Spatial momentum is conserved exactly, since $Q_nYY^{\mathsf T}m_n = Q_nm_n$, and $Q_n$ stays
-orthogonal. The method is implicit. We write $Y=\exp(\widehat\xi)$ and solve the three scalar equations
-$\mathrm{vee}(YD-DY^{\mathsf T}) = hm_n$ by Newton's method. We start from the linearisation
+using $\operatorname{tr}(F_kJ_dF_k^{\mathsf T}) = \operatorname{tr}J_d$. Requiring the discrete action
+$\sum_k L_d(R_k,R_{k+1})$ to be stationary under variations $R_k\mapsto R_k\exp(\varepsilon\widehat\eta_k)$
+that stay on $\SO$ gives the LGVI:
+\begin{equation}\label{eq:dmv}
+  \text{find } F\in\SO \text{ with } FJ_d - J_dF^{\mathsf T} = h\,\hatm_k,\qquad
+  R_{k+1} = R_kF,\qquad m_{k+1} = F^{\mathsf T}m_k .
+\end{equation}
+The same map arises in two other ways. One is RATTLE applied to $R$ as an arbitrary matrix with the
+holonomic constraint $R^{\mathsf T}R=\mathrm{Id}$ (Euler--Lagrange equations of the first kind, with the
+multipliers eliminated) \cite{hairer}. The other is the discrete Moser--Veselov (DMV) algorithm, an
+exactly integrable discretisation of the rigid body \cite{moser,mclachlanzanna}.
+
+Because the scheme is variational, it is symplectic, and the discrete Noether theorem gives exact
+conservation of $L$: indeed $R_kFF^{\mathsf T}m_k = R_km_k$. Every iterate lies on $\SO$. To check
+our implementation against \eqref{eq:Ld} directly, a test perturbs each computed $R_k$ along the three
+generators. The finite-difference gradient of the discrete action is $10^{-9}$, at the noise level of
+the finite differences, while the individual terms are $\mathcal O(10)$.
+
+The method is implicit. We write $F=\exp(\widehat\xi)$ and solve the three scalar equations
+$\mathrm{vee}(FJ_d-J_dF^{\mathsf T}) = hm_k$ by Newton's method. We start from the linearisation
 $\xi_i = hm_i/I_i$ (or the previous step's $\xi$), and usually 2--3 iterations reach $10^{-14}$. The
 equation has no solution when the rotation per step is too large; with our body this happened at $h=0.2$,
 i.e.\ about $1.3$~rad per step.
+
+\subsection{Two kinds of structure}\label{sec:classes}
+Following the distinction between the group structure and the physical invariants, the methods fall
+into three classes.
+\begin{center}
+\small
+\begin{tabular}{lll}
+  \toprule
+  preserves & methods & how\\
+  \midrule
+  neither & quaternion + RK4, no renormalisation & ---\\
+  group only & Euler angles + RK4 & local coordinates (singular)\\
+             & quaternion + RK4, renormalised & projection\\
+             & RKMK4 & intrinsic Lie group method\\
+  group + invariants & Lie--Poisson splitting (orders 2, 4) & exact sub-flows, symplectic\\
+             & LGVI (= RATTLE = DMV) & discrete variational principle\\
+  \bottomrule
+\end{tabular}
+\end{center}
+Here ``invariants'' means: $L$ and $\abs{m}$ exactly, and the energy within $O(h^p)$ for all times.
+For the LGVI the energy is observed to be exact as well.
 
 %======================================================================
 \section{Results}\label{sec:results}
@@ -282,9 +336,10 @@ perturbation $10^{-3}$ on the other two components. The attitude is chosen so th
 space $z$-axis.
 
 \subsection{Verification}
-The test suite (30 tests, \texttt{pytest}) checks every method against a DOP853 reference with
-tolerance $10^{-13}$ \cite{hairer}. It checks the observed order of convergence (4 for the RK4 methods
-and the Yoshida splitting, 2 for the Strang splitting and RATTLE), the stability eigenvalues
+The test suite (39 tests, \texttt{pytest}) checks every method against a DOP853 reference with
+tolerance $10^{-13}$ \cite{hairer}. It checks the observed order of convergence (4 for the RK4 methods,
+RKMK4 and the Yoshida splitting, 2 for the Strang splitting and the LGVI), the $\mathrm{dexp}^{-1}$
+formula \eqref{eq:rkmk}, the discrete Hamilton principle for the LGVI, the stability eigenvalues
 \eqref{eq:lambda}, the flip period \eqref{eq:period} (agreement to $10^{-3}$ relative with $h=10^{-3}$),
 and the exact conservation properties of Sec.~\ref{sec:methods}.
 
@@ -303,9 +358,10 @@ $h=0.05$.
     Euler angles + RK4              & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $7\times10^{-16}$ & $2.9\times10^{-4}$\\
     Quaternion + RK4 (raw)          & $7.3\times10^{-3}$ & $3.2\times10^{-2}$ & $9.7\times10^{-2}$ & $2.9\times10^{-4}$\\
     Quaternion + RK4 (renormalised) & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $2\times10^{-15}$ & $2.9\times10^{-4}$\\
+    RKMK4                           & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $7\times10^{-14}$ & $2.9\times10^{-4}$\\
     Lie splitting, order 2          & $6.7\times10^{-4}$ & $9\times10^{-14}$ & $1\times10^{-13}$ & $4.8\times10^{-3}$\\
     Lie splitting, order 4          & $7.6\times10^{-5}$ & $2\times10^{-13}$ & $3\times10^{-13}$ & $4.2\times10^{-4}$\\
-    RATTLE (DMV)                    & $3\times10^{-12}$  & $4\times10^{-14}$ & $7\times10^{-14}$ & $2.8\times10^{-2}$\\
+    LGVI (= RATTLE = DMV)           & $3\times10^{-12}$  & $4\times10^{-14}$ & $7\times10^{-14}$ & $2.8\times10^{-2}$\\
     \bottomrule
   \end{tabular}
   \caption{Long run, $h=0.05$, $t=5000$. The period error is relative to \eqref{eq:period}.}
@@ -327,12 +383,12 @@ $h=0.05$.
         as backward error analysis predicts. Over short times RK4 is \emph{more} accurate than the
         second-order splitting, because it has higher order. Structure preservation pays off only
         over long times.
-  \item \textbf{Exact momentum conservation.} The splittings and RATTLE conserve the vector $L$ to
+  \item \textbf{Exact momentum conservation.} The splittings and the LGVI conserve the vector $L$ to
         $10^{-13}$, as the construction guarantees. RK4 loses $L$ at the $10^{-3}$ level.
   \item \textbf{The manifold matters.} Without renormalisation the quaternion drifts off the unit
         sphere, the attitude matrix stops being a rotation ($10^{-1}$), and the error in $L$
         becomes ten times larger.
-  \item \textbf{Invariants are not accuracy.} RATTLE conserves the energy to round-off. In our
+  \item \textbf{Invariants are not accuracy.} The LGVI conserves the energy to round-off. In our
         experiments its error in $E$ never exceeded $10^{-11}$, consistent with the integrability
         of the DMV map \cite{moser,mclachlanzanna}. Yet its period error is the largest of all
         methods. Because both $E$ and $\abs{m}$ are exact, the computed $m_n$ lies exactly on the
@@ -340,11 +396,40 @@ $h=0.05$.
         the wrong speed.
 \end{itemize}
 
+\subsection{Group structure versus physical invariants}
+Fig.~\ref{fig:structure} places every method of Table~\ref{tab:long} on two axes: how well it keeps
+$R$ on $\SO$, and how well it keeps the invariants.
+\begin{itemize}
+  \item \textbf{Group-preserving methods are not invariant-preserving.} Euler angles, projected
+        quaternions and RKMK4 keep $R^{\mathsf T}R=\mathrm{Id}$ to $10^{-13}$ or better, yet lose $L$
+        at the $4\times10^{-3}$ level. Their energy errors are \emph{identical} to all digits shown and
+        grow about tenfold between $t=500$ and $t=5000$. The reason is specific to the free rigid body:
+        $E = \tfrac12 m\cdot I^{-1}m$ depends only on $m$, Euler's equation for $m$ does not involve $R$, and
+        all three methods advance $m$ with the same RK4 step. How carefully the attitude is kept on
+        the group therefore has no influence on the energy whatsoever.
+  \item \textbf{The converse fails too.} A method that loses the group (unrenormalised quaternions) loses
+        about ten times as much of $L$ as the group-preserving RK4 variants, since $L=Rm$ involves $R$.
+        Group preservation is therefore necessary for good momentum behaviour, but not sufficient.
+  \item \textbf{Both together require symplecticity, i.e.\ geometry built into the update.} The splittings
+        and the LGVI keep $L$ to $10^{-13}$ and the energy error stops growing. For the splittings it
+        stays at $O(h^p)$ (Prop.~2); for the LGVI it is at round-off.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{structure_map.png}
+  \caption{Lie group structure (horizontal) against the physical invariants (vertical), $t=5000$,
+  $h=0.05$. Right: hollow markers show the maximum energy error up to $t=500$, filled markers up to
+  $t=5000$. A long segment means the error is still growing.}
+  \label{fig:structure}
+\end{figure}
+
 \subsection{Accuracy of the flip period}
 Figure~\ref{fig:period} shows the relative period error against the step size. Every method converges
 at its formal order. At equal step size the error constants differ by orders of magnitude: RK4 is the
-most accurate, followed by the fourth-order splitting, the second-order splitting and RATTLE, whose
-error constant is about six times that of the second-order splitting. We checked that this ordering does
+most accurate (RKMK4 coincides with it, since the period depends only on $m$), followed by the
+fourth-order splitting, the second-order splitting and the LGVI, whose error constant is about six times
+that of the second-order splitting. We checked that this ordering does
 not depend on the body: with $I=(1,1.7,2.2)$ and $I=(1,2,2.5)$ the results are similar.
 
 \begin{figure}[t]
@@ -360,7 +445,7 @@ The physics does not depend on how the space frame is oriented, but Euler angles
 Fig.~\ref{fig:gimbal} runs the same motion twice. In the left panel $L\parallel z$, and the body's
 third axis never comes closer than $30^\circ$ to the singular direction. In the right panel
 $L\parallel x$, and the third axis sweeps through the $yz$-plane, passing within $0.5^\circ$ of $\pm z$
-several times per revolution. Quaternions, the splitting and RATTLE give identical errors in both frames,
+several times per revolution. Quaternions, RKMK, the splitting and the LGVI give identical errors in both frames,
 as they must. For Euler angles, $\dot\phi$ in \eqref{eq:zxz} grows like $1/\sin\theta$ near the
 singularity, the RK4 step cannot resolve it, and every close pass adds an error jump. After 20 time
 units the attitude error is $\mathcal O(1)$, against $10^{-6}$ in the safe frame.
@@ -379,12 +464,12 @@ CPU time. All methods are written in the same plain Python/NumPy style, so the t
 methods with each other but not with compiled code. Here we use a perturbation of $0.05$, which keeps
 the orbit away from the separatrix so that the reference solution is accurate to about $10^{-11}$.
 \begin{itemize}
-  \item \textbf{One period.} Order dominates. RK4 (either parametrisation) and the fourth-order
-        splitting lie on the same line, and the second-order splitting is the cheapest only at low
+  \item \textbf{One period.} Order dominates. RK4 (either parametrisation), RKMK4 and the
+        fourth-order splitting lie on the same line, and the second-order splitting is the cheapest only at low
         accuracy ($\gtrsim10^{-3}$).
   \item \textbf{60 periods.} Once the error is below about $10^{-1}$, the fourth-order splitting is
         the most efficient method: it combines high order with bounded energy error.
-  \item \textbf{RATTLE} is the most expensive per step, because of the Newton solve, and the least
+  \item \textbf{The LGVI} is the most expensive per step, because of the Newton solve, and the least
         accurate in phase. It wins only on energy conservation (right panel).
 \end{itemize}
 
@@ -392,7 +477,7 @@ the orbit away from the separatrix so that the reference solution is accurate to
   \centering
   \includegraphics[width=\linewidth]{work_precision.png}
   \caption{Work-precision diagrams; lower-left is better. Left and centre: final attitude error after
-  1 and 60 periods. Right: maximum energy error over 60 periods. A missing RATTLE point means the
+  1 and 60 periods. Right: maximum energy error over 60 periods. A missing LGVI point means the
   implicit equation \eqref{eq:dmv} had no solution at that step size.}
   \label{fig:wp}
 \end{figure}
@@ -464,11 +549,14 @@ $\abs{m}$ at the $10^{-3}$ level, while the splitting keeps both to $10^{-14}$
   \item The Dzhanibekov effect follows from Euler's equations: the intermediate axis is a saddle
         with growth rate \eqref{eq:lambda}, and the flips are the motion near its separatrix, with the
         exact period \eqref{eq:period}.
-  \item Methods that respect the geometry (Lie--Poisson splitting, RATTLE) conserve the spatial
-        angular momentum and stay on $\SO$ to machine precision, and being symplectic, they keep the
-        energy error bounded. General-purpose RK4 does none of this, though it is more accurate over
-        short times.
-  \item Structure preservation is not the same as accuracy. RATTLE conserves every invariant yet has
+  \item Preserving the Lie group structure and preserving the physical invariants are different
+        properties. Euler angles, projected quaternions and RKMK4 keep $R$ on $\SO$ to round-off, yet
+        their energy and momentum errors grow exactly as for unconstrained RK4. For the free rigid body
+        their energy errors are even identical, because the energy depends only on $m$.
+  \item Methods with the geometry built in, the symplectic Lie--Poisson splitting and the Lie group
+        variational integrator, preserve both: $\SO$ and $L$ to machine precision, and the energy
+        within bounds for all time. General-purpose RK4 is more accurate over short times.
+  \item Structure preservation is not the same as accuracy. The LGVI conserves every invariant yet has
         the largest phase error. The best long-time method combines both properties: the fourth-order
         symplectic splitting.
   \item Parametrisation matters. Euler angles fail near gimbal lock even though the motion there is
@@ -491,6 +579,9 @@ $\abs{m}$ at the $10^{-3}$ level, while the splitting keeps both to $10^{-14}$
 \bibitem{touma94} J.~Touma and J.~Wisdom, Lie--Poisson integrators for rigid body dynamics in the solar system, \emph{Astron.\ J.}\ 107 (1994) 1189--1202.
 \bibitem{yoshida} H.~Yoshida, Construction of higher order symplectic integrators, \emph{Phys.\ Lett.\ A} 150 (1990) 262--268.
 \bibitem{moser} J.~Moser and A.~P.~Veselov, Discrete versions of some classical integrable systems and factorization of matrix polynomials, \emph{Commun.\ Math.\ Phys.}\ 139 (1991) 217--243.
+\bibitem{munthekaas} H.~Munthe-Kaas, Runge--Kutta methods on Lie groups, \emph{BIT} 38 (1998) 92--111.
+\bibitem{iserles} A.~Iserles, H.~Z.~Munthe-Kaas, S.~P.~N{\o}rsett and A.~Zanna, Lie-group methods, \emph{Acta Numerica} 9 (2000) 215--365.
+\bibitem{lee05} T.~Lee, M.~Leok and N.~H.~McClamroch, A Lie group variational integrator for the attitude dynamics of a rigid body with applications to the 3D pendulum, in \emph{Proc.\ IEEE Conf.\ Control Applications}, 2005, 962--967.
 \bibitem{mclachlanzanna} R.~I.~McLachlan and A.~Zanna, The discrete Moser--Veselov algorithm for the free rigid body, revisited, \emph{Found.\ Comput.\ Math.}\ 5 (2005) 87--123.
 \end{thebibliography}
 

@@ -32,8 +32,9 @@ FIG = Path(__file__).resolve().parents[1] / "figures"
 LABELS = {
     "euler": "Euler angles + RK4",
     "quat": "Quaternion + RK4 (renormalised)",
-    "lie": "Lie splitting",
-    "rattle": "RATTLE",
+    "rkmk": "RKMK4 on SO(3)",
+    "lie": "Lie-Poisson splitting",
+    "rattle": "LGVI (= RATTLE)",
 }
 
 

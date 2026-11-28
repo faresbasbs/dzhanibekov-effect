@@ -163,10 +163,14 @@ METHODS = {
 }
 
 
-def _register_rattle():
-    from .rattle import rattle  # imported lazily to avoid a circular import
+def _register_lie_group_methods():
+    # imported lazily to avoid a circular import (both modules import from this one)
+    from .rattle import rattle
+    from .rkmk import rkmk4
 
-    METHODS["rattle"] = rattle
+    METHODS["rattle"] = rattle   # = Lie group variational integrator, see rattle.py
+    METHODS["lgvi"] = rattle
+    METHODS["rkmk"] = rkmk4
 
 
-_register_rattle()
+_register_lie_group_methods()

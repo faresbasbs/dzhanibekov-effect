@@ -12,10 +12,11 @@ from dzhanibekov import (
     measured_period,
     quaternion_rk4,
     rattle,
+    rkmk4,
 )
 
 BODY = RigidBody((1.0, 2.0, 3.0))
-INTEGRATORS = [euler_angles_rk4, quaternion_rk4, lie_splitting, lie_splitting4, rattle]
+INTEGRATORS = [euler_angles_rk4, quaternion_rk4, lie_splitting, lie_splitting4, rattle, rkmk4]
 
 
 def reference_m(m0, t_end):
