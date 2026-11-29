@@ -1,0 +1,180 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.9cm,top=1.6cm,bottom=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+
+\graphicspath{{../figures/}}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt,leftmargin=1.2em}
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt}{2pt}
+\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}
+\setlength{\textfloatsep}{6pt}\setlength{\floatsep}{6pt}
+\emergencystretch=3em
+
+\newcommand{\SO}{\mathrm{SO}(3)}
+\newcommand{\abs}[1]{\lvert #1\rvert}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries The Dzhanibekov Effect}\\[3pt]
+  {\large\bfseries Lie Group Structure versus Physical Invariants in Rigid-Body Integration}\\[4pt]
+  [Your Name] \quad$\cdot$\quad AMCS 255 Advanced Computational Physics, KAUST, Fall 2026\\
+  {\small Code, tests and full report: \url{https://github.com/faresbasbs/dzhanibekov-effect}}
+\end{center}
+
+\section{Problem and model}
+A rigid body spinning about its \emph{intermediate} principal axis periodically turns over by
+$180^\circ$ (the tennis-racket or Dzhanibekov effect). With attitude $R\in\SO$ (body to space) and
+body angular momentum $m=I\omega$, $I=\mathrm{diag}(I_1,I_2,I_3)$, the free body obeys
+\begin{equation}\label{eq:euler}
+  \dot m = m\times\omega,\qquad \dot R = R\,\widehat\omega,\qquad \omega=I^{-1}m .
+\end{equation}
+It conserves the energy $E=\tfrac12 m\cdot I^{-1}m$, the Casimir $\abs{m}^2$ and, by Noether's theorem
+for the left $\SO$-symmetry, the spatial angular momentum $L=Rm$. Linearising about $\omega=\Omega e_2$
+gives eigenvalues $\pm\Omega\sqrt{(I_3-I_2)(I_2-I_1)/(I_1I_3)}$, so the intermediate axis is a saddle
+(Lyapunov's first method). The major and minor axes are Lyapunov stable via energy--Casimir functions.
+The Jacobi elliptic solution gives the exact flip period $T=4K(k)/\nu$ \cite{landau}. We use
+$I=(1,2,3)$, $\Omega=2\pi$ and a relative perturbation $10^{-3}$, for which $\lambda=\pm3.63$ and
+$T=8.7633$ (Fig.~\ref{fig:flips}).
+
+\section{Methods: two kinds of structure}
+Seven fixed-step methods advance $(R,m)$. They separate into three classes according to whether they
+preserve the \emph{Lie group structure} ($R$ stays in $\SO$) and the \emph{physical invariants}
+($L$, $\abs{m}$, and $E$ for all time).
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+  \toprule
+  class & method & order & how $\SO$ is handled\\
+  \midrule
+  neither & quaternion + RK4, no renormalisation & 4 & ---\\
+  group only & Euler angles (ZXZ) + RK4 & 4 & local coordinates (singular at gimbal lock)\\
+   & quaternion + RK4, renormalised & 4 & projection\\
+   & RKMK4 \cite{munthekaas} & 4 & intrinsic: $R=R_n\exp(\widehat u)$, RK4 for $\dot u=\mathrm{dexp}^{-1}_{-u}(\omega)$\\
+  group + invariants & Lie--Poisson splitting \cite{mclachlan93,touma94} & 2 & exact flows of $H_i=m_i^2/2I_i$ (Strang)\\
+   & \quad Yoshida composition \cite{yoshida} & 4 & triple jump of the above\\
+   & LGVI \cite{lee05} (= RATTLE = DMV \cite{moser}) & 2 & discrete variational principle on $\SO$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\textbf{RKMK.} $\mathrm{dexp}^{-1}_{-u}(\omega)=\omega+\tfrac12 u\times\omega+c(\abs u)\,u\times(u\times\omega)$
+with $c(\theta)=(1-\tfrac\theta2\cot\tfrac\theta2)/\theta^2$. This keeps $R$ in $\SO$ exactly, but the
+method is not symplectic.
+\textbf{LGVI.} With $F_k=R_k^{\mathsf T}R_{k+1}$ and $J_d=\tfrac12\operatorname{tr}(I)\,\mathrm{Id}-I$, the
+discrete Lagrangian $L_d=\tfrac1h\operatorname{tr}((\mathrm{Id}-F_k)J_d)$ yields
+$F_kJ_d-J_dF_k^{\mathsf T}=h\widehat{m}_k$, $R_{k+1}=R_kF_k$, $m_{k+1}=F_k^{\mathsf T}m_k$. We solve
+the implicit equation by Newton's method on $F=\exp(\widehat\xi)$. A unit test confirms the
+discrete Hamilton principle: along computed trajectories the gradient of $\sum_kL_d$ is $10^{-9}$,
+against individual terms of $\mathcal O(10)$.
+\textbf{Splitting.} Each sub-flow is an exact rotation about a body axis, $R\mapsto RQ$, $m\mapsto Q^{\mathsf T}m$,
+so $L$ and $\abs m$ are kept exactly, and symplecticity bounds the energy error \cite{hairer}.
+All 39 tests (orders, invariants, exact period, stability eigenvalues) pass against a DOP853 reference.
+
+\section{Results}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[t]{0.56\linewidth}\includegraphics[width=\linewidth]{flips.png}
+    \caption{Body angular momentum: $m_2$ flips sign twice per period.}\label{fig:flips}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.40\linewidth}\includegraphics[width=\linewidth]{period_convergence.png}
+    \caption{Flip-period error against step size.}\label{fig:period}\end{subfigure}
+  \caption{The effect and the accuracy of its period.}
+\end{figure}
+
+\begin{table}[h]
+  \centering\small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    method & class & $\max\abs{\Delta E}/E$ & $\max\abs{\Delta L}/\abs L$ & $\max\lVert R^{\mathsf T}R-\mathrm{Id}\rVert_F$ & period error\\
+    \midrule
+    Quaternion + RK4 (raw)   & neither & $7.3\times10^{-3}$ & $3.2\times10^{-2}$ & $9.7\times10^{-2}$ & $2.9\times10^{-4}$\\
+    Euler angles + RK4       & group   & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $7\times10^{-16}$ & $2.9\times10^{-4}$\\
+    Quaternion + RK4 (proj.) & group   & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $2\times10^{-15}$ & $2.9\times10^{-4}$\\
+    RKMK4                    & group   & $7.3\times10^{-3}$ & $3.6\times10^{-3}$ & $7\times10^{-14}$ & $2.9\times10^{-4}$\\
+    Splitting, order 2       & both    & $6.7\times10^{-4}$ & $9\times10^{-14}$ & $1\times10^{-13}$ & $4.8\times10^{-3}$\\
+    Splitting, order 4       & both    & $7.6\times10^{-5}$ & $2\times10^{-13}$ & $3\times10^{-13}$ & $4.2\times10^{-4}$\\
+    LGVI                     & both    & $3\times10^{-12}$  & $4\times10^{-14}$ & $7\times10^{-14}$ & $2.8\times10^{-2}$\\
+    \bottomrule
+  \end{tabular}
+  \caption{Long run: $h=0.05$, $t=5000$ ($\approx570$ periods). The period error is relative to the
+  exact elliptic period.}
+  \label{tab:long}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{structure_map.png}
+  \caption{Lie group structure (horizontal) against the invariants (vertical) for the run of
+  Table~\ref{tab:long}. Right: hollow and filled markers give the maximum energy error up to $t=500$ and
+  $t=5000$; a long segment means the error is still growing.}
+  \label{fig:structure}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{work_precision.png}
+  \caption{Work-precision: final attitude error against CPU time after 1 and 60 periods (relative
+  perturbation $0.05$), and the maximum energy error over 60 periods. All methods are plain
+  Python/NumPy, so timings are comparable between methods. A missing LGVI point means the implicit
+  equation had no solution at $h=0.2$.}
+  \label{fig:wp}
+\end{figure}
+
+\section{Discussion}
+\begin{enumerate}[label=\textbf{\arabic*.}]
+  \item \textbf{Keeping the group does not keep the invariants.} Euler angles, projected quaternions and
+        RKMK4 keep $R^{\mathsf T}R=\mathrm{Id}$ to $\le10^{-13}$, yet lose $L$ at the $4\times10^{-3}$ level.
+        Their energy errors are \emph{identical} and grow tenfold from $t=500$ to $t=5000$
+        (Fig.~\ref{fig:structure}). This is specific to the free rigid body: $E$ depends only on $m$,
+        Euler's equation for $m$ does not involve $R$, and all three methods advance $m$ with the same RK4
+        step. How carefully $R$ is kept on $\SO$ is therefore irrelevant for the energy.
+  \item \textbf{But losing the group costs momentum.} Unrenormalised quaternions leave $\SO$ ($10^{-1}$)
+        and lose about ten times as much of $L=Rm$. Group preservation is necessary for good momentum
+        behaviour, but not sufficient.
+  \item \textbf{Geometry built into the update preserves both.} The splittings and the LGVI keep $L$ and
+        $\SO$ to round-off. The splittings' energy error stays bounded at $O(h^p)$, as backward error
+        analysis predicts; the LGVI's is at round-off.
+  \item \textbf{Invariants are not accuracy.} The LGVI conserves every invariant, so its $m_k$ lie on the
+        exact orbit, yet it has the largest period error (Fig.~\ref{fig:period}) and attitude error
+        (Fig.~\ref{fig:wp}). Its error is pure phase error, and it is also the most expensive method
+        (a Newton solve per step). RK4 and RKMK4 give the most accurate period, and their curves coincide
+        because the period depends only on $m$.
+  \item \textbf{Efficiency depends on the time horizon.} Over one period, order decides: all
+        fourth-order methods lie on one line. Over 60 periods, the fourth-order symplectic splitting is
+        the most efficient, because it combines high order with bounded energy error. Over short runs,
+        RK4 beats the second-order splitting.
+  \item \textbf{Parametrisation matters.} Running the same motion in a rotated frame where the body passes
+        within $0.5^\circ$ of gimbal lock, Euler angles accumulate an $\mathcal O(1)$ attitude error,
+        against $10^{-6}$ otherwise. All other methods are unaffected.
+\end{enumerate}
+\noindent\textbf{Extension.} With internal damping $\dot m = m\times\omega+\gamma\,m\times(m\times\omega)$,
+which conserves $L$ and has $\dot E=-\gamma\abs{m\times\omega}^2$, every spin, including a stable
+minor-axis spin, ends about the major axis (the Explorer~1 effect). A splitting whose damping step is
+also a rotation keeps $L$ to $10^{-14}$, while RK4 drifts by $10^{-3}$. Details and figures are in the
+repository.
+
+{\small
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{landau} L.~D.~Landau, E.~M.~Lifshitz, \emph{Mechanics}, 3rd ed., 1982, \S\S35--37.
+\bibitem{hairer} E.~Hairer, C.~Lubich, G.~Wanner, \emph{Geometric Numerical Integration}, 2nd ed., Springer, 2006.
+\bibitem{munthekaas} H.~Munthe-Kaas, Runge--Kutta methods on Lie groups, \emph{BIT} 38 (1998) 92--111.
+\bibitem{lee05} T.~Lee, M.~Leok, N.~H.~McClamroch, A Lie group variational integrator for the attitude dynamics of a rigid body with applications to the 3D pendulum, \emph{Proc.\ IEEE CCA}, 2005.
+\bibitem{moser} J.~Moser, A.~P.~Veselov, Discrete versions of some classical integrable systems and factorization of matrix polynomials, \emph{Commun.\ Math.\ Phys.}\ 139 (1991) 217--243.
+\bibitem{mclachlan93} R.~I.~McLachlan, Explicit Lie--Poisson integration and the Euler equations, \emph{Phys.\ Rev.\ Lett.}\ 71 (1993) 3043.
+\bibitem{touma94} J.~Touma, J.~Wisdom, Lie--Poisson integrators for rigid body dynamics in the solar system, \emph{Astron.\ J.}\ 107 (1994) 1189.
+\bibitem{yoshida} H.~Yoshida, Construction of higher order symplectic integrators, \emph{Phys.\ Lett.\ A} 150 (1990) 262.
+\end{thebibliography}}
+
+\end{document}
