@@ -37,7 +37,7 @@
 \end{center}
 
 \section{Problem and model}
-A rigid body spinning about its \emph{intermediate} principal axis periodically turns over by $180^\circ$.
+A rigid body spinning about its \emph{intermediate} principal axis periodically turns over by $180^\circ$ (Fig.~\ref{fig:filmstrip}).
 With attitude $R\in\SO$ (body to space), body angular momentum $m=I\omega$ and $I=\mathrm{diag}(I_1,I_2,I_3)$,
 \begin{equation}\label{eq:euler}
   \dot m = m\times\omega,\qquad \dot R = R\,\widehat\omega,\qquad \omega=I^{-1}m .
@@ -81,6 +81,14 @@ symplecticity bounds the energy error \cite{hairer}.
 All 39 unit tests (orders, invariants, exact period, eigenvalues) pass against a DOP853 reference.
 
 \section{Results}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{filmstrip.png}
+  \caption{Simulation snapshots across the first flip ($t_{\text{flip}}=2.37$), drawn as a T-handle whose
+  shaft is the intermediate axis. Within about half a time unit the body turns over, while $L$ (dashed) stays fixed.}
+  \label{fig:filmstrip}
+\end{figure}
 
 \begin{figure}[!htbp]
   \centering

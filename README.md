@@ -13,6 +13,8 @@ by 180° (the "tennis-racket" or Dzhanibekov effect). This project
 
 ![tumbling T-handle](figures/tumbling.gif)
 
+![one flip, snapshot by snapshot](figures/filmstrip.png)
+
 ## Model
 
 Attitude `R ∈ SO(3)` (body → space) and body angular momentum `m = I ω`:
@@ -155,6 +157,7 @@ pip install -e ".[dev]"
 python -m pytest                     # tests
 python scripts/run_comparison.py     # figures/flips.png, conservation.png, period_convergence.png
 python scripts/animate.py            # figures/tumbling.gif
+python scripts/filmstrip.py          # figures/filmstrip.png (snapshots of one flip, for print)
 python scripts/run_dissipation.py    # figures/dissipation.png, dissipation_invariants.png
 python scripts/run_gimbal_lock.py    # figures/gimbal_lock.png
 python scripts/run_work_precision.py # figures/work_precision.png
